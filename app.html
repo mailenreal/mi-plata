@@ -223,7 +223,7 @@ input,select,textarea{font-size:16px!important}input.monto{font-size:44px!import
 const PIG='<svg class="pig" aria-hidden="true" viewBox="0 0 64 64" fill="none" stroke="#171513" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"> <path d="M12.3 31.5C8 32 5.5 30 6.2 27.4c.6-2.2 3.6-2.2 3.9-.2.2 1.5-1.4 2.4-2.6 1.6"/> <path d="M15 46v7h7v-4.5M38 48.5V53h7v-7.5" fill="#E8735A"/> <path d="M12 34c0-11 10-18 22-18 4 0 7.5.8 10.5 2.2L50 13l1.2 8.3c2.3 2.2 3.8 4.7 4.4 7.4H58c1.7 0 3 1.3 3 3v5c0 1.7-1.3 3-3 3h-3c-2.5 5.2-8.6 9.3-21 9.3S12 43 12 34z" fill="#E8735A"/> <path d="M27 21.5h9"/> <circle cx="47" cy="28.5" r="1.2" fill="#171513" stroke="none"/> <path d="M57.5 33v2.5"/></svg>';
 const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 const GAS = typeof google!=='undefined' && google.script && google.script.run;
-const APP_BUILD='25';
+const APP_BUILD='26';
 // si en GitHub hay una versión más nueva que la que se está viendo, guardarla y recargar solo una vez
 if(!GAS&&location.hostname!=='localhost'){try{fetch('app.html?v='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=t.match(/APP_BUILD='(\d+)'/);if(m&&m[1]!==APP_BUILD&&sessionStorage.getItem('mp_rl')!==m[1]){sessionStorage.setItem('mp_rl',m[1]);LS.set('mp_app_html',t);location.reload()}}).catch(()=>{})}catch(e){}}
 const API=location.hostname==='localhost'?'/exec':'https://script.google.com/macros/s/AKfycbyovSNcRv-IU1XPDOZdomY9p29oseEWumf8xpyekAmBYpZ4zSoBOcZtDCH9i9eJlyky/exec';
@@ -563,22 +563,33 @@ async function guardar(forzar){
 }
 
 /* ========= AUDITORÍA ========= */
+// Agrupa las cuentas por banco: cada banco/billetera en pesos tiene también su lugar en dólares (ej: "Santander USD")
+function gruposCuentas(cuentas){
+  const g=[],by={};
+  cuentas.forEach(c=>{const m=c.nombre.match(/^(.+) (USD|USDT)$/),base=m&&cuentas.some(x=>x.nombre===m[1])?m[1]:c.nombre;
+    if(!by[base]){by[base]={nombre:base,items:[]};g.push(by[base])}by[base].items.push(c)});
+  g.forEach(x=>{const ars=x.items.find(c=>c.moneda==='ARS');
+    if(ars&&ars.nombre!=='Efectivo'&&!x.items.some(c=>c.moneda==='USD'))x.items.push({nombre:x.nombre+' USD',moneda:'USD',saldo:0,ajeno:0,nueva:true});
+    x.items.sort((a,b)=>(a.moneda==='ARS'?0:1)-(b.moneda==='ARS'?0:1))});
+  return g}
 function vAuditoria(inicial){
-  const sd=S.ini.saldos;
+  const sd=S.ini.saldos, G=gruposCuentas(sd.cuentas), L=[];G.forEach(x=>x.items.forEach(c=>L.push(c)));
+  const lbl=c=>c.moneda==='ARS'?'Pesos':c.moneda==='USDT'?'USDT':'Dólares';
   modal(`<div class="row between"><h1 style="margin:0">${inicial?'Contá tu plata':'Cerrar mes'}</h1><button class="lnk" id="x">Cerrar</button></div>
-   <p class="small muted">${inicial?'Poné cuánto tenés hoy en cada lugar. Desde acá la app lleva la cuenta.':'Contá la plata real que tenés en cada lugar. Si no coincide, fijate si te olvidaste de cargar algo.'}</p>
-   ${sd.cuentas.map((c,i)=>`<div class="card" style="padding:12px"><div class="row between"><b>${esc(c.nombre)}</b>${inicial?'':`<span class="small muted">debería haber ${money(c.saldo,c.moneda)}</span>`}</div>
-     <input data-cta="${i}" inputmode="decimal" placeholder="${c.moneda}" style="margin-top:8px"><div class="small" data-dif="${i}"></div></div>`).join('')}
+   <p class="small muted">${inicial?'Poné cuánto tenés hoy en cada lugar, en pesos y en dólares. Si no tenés algo, dejalo vacío.':'Contá la plata real que tenés en cada lugar. Si no coincide, fijate si te olvidaste de cargar algo.'}</p>
+   ${G.map(x=>`<div class="card" style="padding:12px"><b>${esc(x.nombre)}</b>
+     ${x.items.map(c=>{const i=L.indexOf(c);return `<div style="margin-top:8px"><div class="row between"><span class="small muted">${lbl(c)}</span>${inicial||c.nueva?'':`<span class="small muted">debería haber ${money(c.saldo,c.moneda)}</span>`}</div>
+       <input data-cta="${i}" inputmode="decimal" placeholder="${c.moneda==='ARS'?'$ 0':c.moneda==='USDT'?'0 USDT':'US$ 0'}" style="margin-top:4px"><div class="small" data-dif="${i}"></div></div>`}).join('')}</div>`).join('')}
    <div id="audres"></div>
    ${inicial?'':'<button class="btn sec" id="olvide">Me olvidé de cargar algo</button>'}
    <button class="btn" id="conf">${inicial?'Guardar saldos':'Cerrar con estos saldos'}</button>`);
   $('#x').onclick=closeModal;
-  const calc=()=>{let tot=0;sd.cuentas.forEach((c,i)=>{const v=$(`[data-cta="${i}"]`).value;const el=$(`[data-dif="${i}"]`);if(inicial||v===''){el.textContent='';return}
+  const calc=()=>{let tot=0;L.forEach((c,i)=>{const v=$(`[data-cta="${i}"]`).value;const el=$(`[data-dif="${i}"]`);if(inicial||c.nueva||v===''){el.textContent='';return}
     const d=num(v)-c.saldo;if(c.moneda==='ARS')tot+=d;el.innerHTML=Math.round(d)===0?'<span style="color:var(--ok)">✓ Coincide</span>':`<span style="color:${d<0?'var(--bad)':'var(--ok)'}">${d<0?'Faltan ':'Sobran '}${money(Math.abs(d),c.moneda)}</span>`});
     if(!inicial)$('#audres').innerHTML=Math.round(tot)?`<div class="rec ${tot<0?'warn':'info'}"><b>!</b><div>En pesos ${tot<0?'faltan':'sobran'} <b>${ars(Math.abs(tot))}</b>. Si cerrás así, se carga como <b>Ajuste de auditoría</b> en el mes y lo contado pasa a ser lo real.</div></div>`:''};
   $$('[data-cta]').forEach(e=>e.oninput=calc);
   const ol=$('#olvide');if(ol)ol.onclick=()=>openCarga();
-  $('#conf').onclick=async()=>{const contado={};sd.cuentas.forEach((c,i)=>{const v=$(`[data-cta="${i}"]`).value;if(v!=='')contado[c.nombre]=num(v)});
+  $('#conf').onclick=async()=>{const contado={};L.forEach((c,i)=>{const v=$(`[data-cta="${i}"]`).value;if(v!=='')contado[c.nombre]=num(v)});
     if(!Object.keys(contado).length)return toast('Completá al menos una cuenta');
     $('#conf').disabled=true;
     try{const d=await call({action:'auditar',contado,inicial,mes:S.ini.mes.mes});S.ini=d.inicio;closeModal();
