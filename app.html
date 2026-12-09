@@ -202,6 +202,7 @@ input,select,textarea{font-size:16px!important}input.monto{font-size:44px!import
 .sync{position:fixed;top:10px;right:12px;width:8px;height:8px;border-radius:50%;background:var(--acc);opacity:0;transition:opacity .2s;z-index:40}
 .sync.on{opacity:1;animation:pul 1s infinite alternate}@keyframes pul{to{opacity:.3}}
 .desg{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}.desg summary{cursor:pointer;font-weight:600;font-size:14px;color:#B5452E;list-style:none;padding:4px 0}.desg summary::-webkit-details-marker{display:none}.desg summary::after{content:' ▾'}.desg[open] summary::after{content:' ▴'}.dg-r{margin-top:10px}.dg-h{display:flex;justify-content:space-between;font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:4px 0}.dg-i{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}.dg-i>span:last-child{text-align:right;white-space:nowrap}.dg-t{margin-top:10px;background:rgba(23,21,19,.04);border-radius:16px;padding:6px 12px}
+.fe{font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;display:inline-block;margin-top:3px}.fe.ok{background:var(--okbg,#DCE6D9);color:var(--ok,#3F6B4E)}.fe.ap{background:var(--chip,#E5DDD0);color:var(--ink)}.fe.tj{background:var(--coralsoft,#F3C2B4);color:var(--ink)}
 </style>
 </head>
 <body>
@@ -223,7 +224,7 @@ input,select,textarea{font-size:16px!important}input.monto{font-size:44px!import
 const PIG='<svg class="pig" aria-hidden="true" viewBox="0 0 64 64" fill="none" stroke="#171513" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"> <path d="M12.3 31.5C8 32 5.5 30 6.2 27.4c.6-2.2 3.6-2.2 3.9-.2.2 1.5-1.4 2.4-2.6 1.6"/> <path d="M15 46v7h7v-4.5M38 48.5V53h7v-7.5" fill="#E8735A"/> <path d="M12 34c0-11 10-18 22-18 4 0 7.5.8 10.5 2.2L50 13l1.2 8.3c2.3 2.2 3.8 4.7 4.4 7.4H58c1.7 0 3 1.3 3 3v5c0 1.7-1.3 3-3 3h-3c-2.5 5.2-8.6 9.3-21 9.3S12 43 12 34z" fill="#E8735A"/> <path d="M27 21.5h9"/> <circle cx="47" cy="28.5" r="1.2" fill="#171513" stroke="none"/> <path d="M57.5 33v2.5"/></svg>';
 const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 const GAS = typeof google!=='undefined' && google.script && google.script.run;
-const APP_BUILD='26';
+const APP_BUILD='27';
 // si en GitHub hay una versión más nueva que la que se está viendo, guardarla y recargar solo una vez
 if(!GAS&&location.hostname!=='localhost'){try{fetch('app.html?v='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>{const m=t.match(/APP_BUILD='(\d+)'/);if(m&&m[1]!==APP_BUILD&&sessionStorage.getItem('mp_rl')!==m[1]){sessionStorage.setItem('mp_rl',m[1]);LS.set('mp_app_html',t);location.reload()}}).catch(()=>{})}catch(e){}}
 const API=location.hostname==='localhost'?'/exec':'https://script.google.com/macros/s/AKfycbyovSNcRv-IU1XPDOZdomY9p29oseEWumf8xpyekAmBYpZ4zSoBOcZtDCH9i9eJlyky/exec';
@@ -339,7 +340,16 @@ function vInicio(){
   const topeSet=new Set(I.topes.map(t=>String(t.cat).toUpperCase()));
   const sinTope=Object.keys(vcats).filter(k=>!topeSet.has(k)).sort((a,b)=>vcats[b].reduce((s,x)=>s+(+x.monto||0),0)-vcats[a].reduce((s,x)=>s+(+x.monto||0),0)).map(k=>catBlock(k,vcats[k])).join('');
   const varInner=`${conTope?'<div class="tiny muted up">Con tope</div>'+conTope:''}${sinTope?'<div class="tiny muted up" style="margin-top:12px">Sin tope</div>'+sinTope:''}${!conTope&&!sinTope?'<div class="small muted">Nada cargado todavía</div>':''}`;
-  const fijInner=Object.keys(fcats).map(k=>catBlock(k,fcats[k])).join('')||'<div class="small muted">Nada cargado todavía</div>';
+  const FE=I.fijosEstado||{items:[]};
+  const feRow=x=>{const amt=x.moneda==='USD'?usd(x.pagado?x.monto:x.ref):ars(x.tipo==='tarjeta'||x.pagado?x.monto:x.ref);
+    const est=x.pagado?'<span class="fe ok">✓ pagado</span>':x.tipo==='tarjeta'?'<span class="fe tj">tarjeta · a pagar</span>':'<span class="fe ap">a pagar</span>';
+    const sub=x.pagado?(x.ref&&x.tipo!=='usd'&&Math.round(x.ref)!==Math.round(x.monto)?`mes pasado ${ars(x.ref)}`:''):x.tipo==='tarjeta'?'lo que viene en el resumen':x.tipo==='usd'?`ref. ${usd(x.ref)} · ${esc(x.cuenta||'PREX')}`:(x.ref?'ref. mes pasado':'sin dato del mes pasado');
+    return `<div class="it"><span>${esc(x.desc)}${sub?`<br><span class="tiny muted">${sub}</span>`:''}</span><span style="text-align:right"><b class="${x.pagado?'':'muted'}">${x.pagado||x.tipo==='tarjeta'||x.ref?amt:'—'}</b><br>${est}</span></div>`};
+  const feAP=FE.items.filter(x=>!x.pagado),feOK=FE.items.filter(x=>x.pagado);
+  const fijInner=FE.items.length?`${feAP.length?`<div class="tiny muted up">Te falta pagar</div><div class="list">${feAP.map(feRow).join('')}</div>
+     <div class="kv" style="margin-top:4px"><span class="small">Falta aprox.</span><b>${ars(FE.faltaARS)}${FE.faltaUSD?' + '+usd(FE.faltaUSD):''}</b></div>`:'<div class="small" style="color:var(--ok)">✓ Ya pagaste todos los fijos del mes</div>'}
+     ${feOK.length?`<div class="tiny muted up" style="margin-top:12px">Pagados</div><div class="list">${feOK.map(feRow).join('')}</div>`:''}`
+    :(Object.keys(fcats).map(k=>catBlock(k,fcats[k])).join('')||'<div class="small muted">Nada cargado todavía</div>');
   const ahorroHoy=m.ganado-m.fijos.gastado-m.variables.gastado;
   const gastadoTot=m.fijos.gastado+m.variables.gastado;
   const ahoInner = !m.ganado
